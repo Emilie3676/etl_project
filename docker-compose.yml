@@ -1,0 +1,60 @@
+networks:
+  etl_network:
+    driver: bridge
+volumes:
+  postgres_data:
+  minio_data:
+  airflow_logs:
+services:
+  postgres:
+    image: postgres:15
+    container_name: etl_postgres
+    env_file: config/.env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    networks:
+      - etl_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U etl_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  minio:
+    image: minio/minio:latest
+    container_name: etl_minio
+    command: server /data --console-address ":9001"
+    env_file: config/.env
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    networks:
+      - etl_network
+  airflow:
+    image: apache/airflow:2.9.0
+    container_name: etl_airflow
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=SequentialExecutor
+      - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=sqlite:////opt/airflow/airflow.db
+      - AIRFLOW__CORE__LOAD_EXAMPLES=false
+      - AIRFLOW__WEBSERVER__SECRET_KEY=mysecretkey
+      - _AIRFLOW_DB_MIGRATE=true
+      - _AIRFLOW_WWW_USER_CREATE=true
+      - _AIRFLOW_WWW_USER_USERNAME=admin
+      - _AIRFLOW_WWW_USER_PASSWORD=admin
+      
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./extractors:/opt/airflow/extractors
+      - ./loaders:/opt/airflow/loaders
+    ports:
+      - "8081:8080"
+    command: bash -c "airflow db migrate && airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com ; airflow scheduler & airflow webserver"
+
+    networks:
+      - etl_network
+
+
